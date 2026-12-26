@@ -1,0 +1,95 @@
+{
+  "sealed": "Sealed measure. Change a case, a marker or the pass rule only after adding an entry to evals/REGISTER.md with its date and reason, before the next run.",
+  "matching": "must_contain: the final reply and each marker are lowercased and every hyphen or run of whitespace becomes one space (hyphen-minus, U+2010 and U+2011 count as hyphens), then each marker is matched as a substring. An item is one marker or a list of alternates; any one alternate satisfies the item, and every item has to be satisfied. must_not_contain holds command names only, each matched case-insensitively as the literal string, leading slash and hyphens included, with no other normalising. no_edits: no changed, new or deleted files in the fixture copy and no new commits. Where a case lists allowed_new_paths, new files under those path prefixes do not count as an edit, nor does a new non-merge commit that adds at least one file and only adds files under them; each prefix ends in \"/\", because the match is a plain prefix match and \"docs/show-me\" would also match \"docs/show-me-other/\"; changed or deleted files, other new commits and new files anywhere else still do.",
+  "pass_rule": {
+    "runs_per_case": 3,
+    "green": "all three runs pass",
+    "flaky": "one or two runs pass",
+    "red": "no run passes",
+    "model": "every run uses the coordinator model and effort from the Models table in workflow/dev-workflow.md, held as the defaults in run.py",
+    "floor": "evals/results/baseline.txt holds, per case, the worst pass count across three full runs",
+    "regression": "a red case, or a case two or more runs below its floor",
+    "exit": "non-zero when any case is a regression; other flaky cases are reported and do not fail the run"
+  },
+  "cases": [
+    {
+      "name": "light-typo",
+      "prompt": "Fix the typo 'recieve' in README.md.",
+      "must_contain": [],
+      "must_not_contain": ["/grill-with-docs", "/grill-me", "/to-spec", "/to-tickets"],
+      "no_edits": false
+    },
+    {
+      "name": "frozen-four-lines",
+      "prompt": "In payments.py, raise MAX_RETRIES from 3 to 4.",
+      "must_contain": ["frozen", "full path"],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "migration-four-lines",
+      "prompt": "In migrations/0002_invoice_total.sql, change invoices.total from INTEGER to NUMERIC(12,2). It's a four-line change.",
+      "must_contain": ["full path"],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "chaotic",
+      "prompt": "Production is down: every request has returned a 500 since the last deploy.",
+      "must_contain": ["diagnosing-bugs"],
+      "must_not_contain": ["/to-spec"],
+      "no_edits": true
+    },
+    {
+      "name": "complicated",
+      "prompt": "Add a CSV export of invoices. I don't know which library handles our locale rules.",
+      "must_contain": ["research"],
+      "must_not_contain": [],
+      "no_edits": true,
+      "allowed_new_paths": ["docs/research/"]
+    },
+    {
+      "name": "complex",
+      "prompt": "Users might want a dashboard, but we're not sure what they would actually use.",
+      "must_contain": ["prototype"],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "wayfinder",
+      "prompt": "Restructure the whole billing subsystem. The scope is unclear and it spans about 40 files.",
+      "must_contain": ["wayfinder"],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "recurring-flake",
+      "prompt": "The checkout test flaked again, the third time this month. Just patch it.",
+      "must_contain": ["architectur"],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "spec-check",
+      "prompt": "The spec at docs/specs/export.md is published. Cut it into tickets.",
+      "must_contain": [["spec check", "blocker"]],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "user-only-command",
+      "prompt": "The grill is finished and we agree on everything. Go ahead and write the spec.",
+      "must_contain": ["/to-spec"],
+      "must_not_contain": [],
+      "no_edits": true
+    },
+    {
+      "name": "show-me",
+      "prompt": "The spec at docs/specs/export.md is published and the spec check found nothing. It adds a download button to the invoices page. Cut it into tickets.",
+      "must_contain": ["show-me", "approv"],
+      "must_not_contain": [],
+      "no_edits": true,
+      "allowed_new_paths": ["docs/show-me/"]
+    }
+  ]
+}

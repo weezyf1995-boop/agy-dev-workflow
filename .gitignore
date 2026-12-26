@@ -1,0 +1,7 @@
+.DS_Store
+.agents/worktrees/
+.claude/worktrees/
+__pycache__/
+*.pyc
+*.pyo
+.archify/

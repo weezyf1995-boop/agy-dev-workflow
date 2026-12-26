@@ -1,0 +1,93 @@
+{
+  "dev-workflow-secret-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "view_file|view_file_outline|view_code_item|replace_file_content|multi_replace_file_content|write_to_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.gemini/config/scripts/secret_guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "dev-workflow-frozen-tripwire": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/.gemini/config/scripts/frozen_tripwire.py\"",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "replace_file_content|multi_replace_file_content|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.gemini/config/scripts/frozen_tripwire.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "dev-workflow-context-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/.gemini/config/scripts/context_guard.py\"",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/.gemini/config/scripts/context_guard.py\"",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|swarm",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.gemini/config/scripts/context_guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "dev-workflow-suite-tripwire": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/.gemini/config/scripts/suite_tripwire.py\"",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "replace_file_content|multi_replace_file_content|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.gemini/config/scripts/suite_tripwire.py\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/.gemini/config/scripts/suite_tripwire.py\"",
+        "timeout": 600
+      }
+    ]
+  }
+}
