@@ -217,6 +217,50 @@ class TestContextGuard(unittest.TestCase):
             }, env)
             self.assertNotEqual(res.get("decision"), "deny")
 
+    def _invoke(self, tmp, lines, prompt, conv="conv-1"):
+        transcript = os.path.join(tmp, "transcript.jsonl")
+        with open(transcript, "w", encoding="utf-8") as f:
+            for line in lines:
+                f.write(json.dumps(line) + "\n")
+        return run_hook("context_guard.py", {
+            "hookEventName": "PreInvocation",
+            "invocationNum": 0,
+            "conversationId": conv,
+            "transcriptPath": transcript,
+            "lastUserInput": prompt,
+        }, {"AGY_WORKFLOW_STATE": os.path.join(tmp, "state")})
+
+    def test_counts_agy_transcript_token_fields_not_file_size(self):
+        usage = {"type": "PLANNER_RESPONSE", "input_tokens": 2944, "cache_read_tokens": 56220}
+        bulk = {"type": "GENERIC", "content": "x" * 1_800_000}
+        with tempfile.TemporaryDirectory() as tmp:
+            # 59k real tokens in a file whose size / 4 is past the stop
+            self.assertEqual(self._invoke(tmp, [usage, bulk], "go on"), {})
+        with tempfile.TemporaryDirectory() as tmp:
+            # The usage line sits further back than the tail read
+            self.assertEqual(self._invoke(tmp, [usage, bulk, bulk], "go on"), {})
+        with tempfile.TemporaryDirectory() as tmp:
+            big = dict(usage, cache_read_tokens=420_000)
+            res = self._invoke(tmp, [big], "go on")
+            self.assertEqual(res.get("terminationBehavior"), "terminate")
+
+    def test_refuses_a_prompt_once_then_lets_background_wakes_through(self):
+        big = [{"input_tokens": 3000, "cache_read_tokens": 420_000}]
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self._invoke(tmp, big, "build another feature")
+            self.assertEqual(first.get("terminationBehavior"), "terminate")
+            # agy wakes the conversation to deliver a worker's message: same
+            # lastUserInput. Terminating again would never deliver it.
+            for _ in range(2):
+                wake = self._invoke(tmp, big, "build another feature")
+                self.assertEqual(wake.get("terminationBehavior"), "")
+                self.assertIn("no new work", json.dumps(wake["injectSteps"]))
+            # A different prompt, or another conversation, is still refused
+            res = self._invoke(tmp, big, "build something else")
+            self.assertEqual(res.get("terminationBehavior"), "terminate")
+            res = self._invoke(tmp, big, "build something else", conv="conv-2")
+            self.assertEqual(res.get("terminationBehavior"), "terminate")
+
 
 class TestSuiteTripwire(unittest.TestCase):
     def test_stop_blocks_red_main_up_to_cap_and_records_green(self):

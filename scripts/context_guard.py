@@ -8,6 +8,8 @@ Enforces the 400k-token context ceiling so sessions stay fast, cheap, and cache-
       `{"injectSteps": [{"errorMessage": {"userMessage": ...}}], "terminationBehavior": "terminate"}`
       unless `lastUserInput` is `relay`, `frozen override ...`, a housekeeping slash command,
       or starts with `override` (which grants +100k tokens and injects a boundary reminder).
+    - Refuses a given prompt once. A repeat is agy delivering a background message, so it goes
+      through with an instruction to start no new work (see `already_refused`).
   PreToolUse (matcher: `invoke_subagent|swarm`):
     - Past `HIGH` (without override): denies spawning new subagents or `swarm` `add` workers
       (`{"decision": "deny", "reason": ...}`) so in-flight work finishes and the coordinator
@@ -15,10 +17,10 @@ Enforces the 400k-token context ceiling so sessions stay fast, cheap, and cache-
   SessionStart:
     - Warns if resuming an already-oversized transcript.
 
-Token estimation: reads explicit token usage fields from `transcriptPath` when present
-(Antigravity or Claude JSONL formats), falling back to `os.path.getsize(transcriptPath) // 4`
-(~4 bytes per token) when transcript lines omit raw token counters.
+Token count: the newest usage fields in `transcriptPath` (agy CLI, Gemini or Claude shapes),
+falling back to file size // 4 only when no line carries any.
 """
+import hashlib
 import json
 import os
 import re
@@ -26,6 +28,7 @@ import sys
 
 HIGH = 400_000
 OVERRIDE_SPAN = 100_000
+TAIL_BYTES = 2_000_000
 STATE = os.environ.get("AGY_WORKFLOW_STATE") or os.path.expanduser("~/.gemini/config/state")
 HOUSEKEEPING = {
     "clear",
@@ -85,6 +88,13 @@ def extract_usage_tokens(obj):
             total = u.get("promptTokenCount") or u.get("prompt_token_count") or u.get("totalTokenCount")
             if isinstance(total, int) and total > 0:
                 return total
+    # agy CLI transcript shape: top-level counts, where input_tokens leaves out the cached part
+    val = sum(
+        n for n in (obj.get(x) for x in ("input_tokens", "cache_read_tokens", "cache_creation_tokens"))
+        if isinstance(n, int)
+    )
+    if val > 0:
+        return val
     # Claude-compatible message.usage shape
     msg = obj.get("message")
     if isinstance(msg, dict) and isinstance(msg.get("usage"), dict):
@@ -98,26 +108,32 @@ def extract_usage_tokens(obj):
     return 0
 
 
+def latest_usage(lines):
+    for line in reversed(lines):
+        try:
+            toks = extract_usage_tokens(json.loads(line))
+        except ValueError:
+            continue
+        if toks > 0:
+            return toks
+    return 0
+
+
 def last_context(path):
-    """Return latest context token count from transcriptPath, with byte-size fallback."""
+    """Latest context token count in transcriptPath: the tail first, then the whole file.
+    File size is only a guess, for transcripts that carry no token counts at all."""
     if not path or not isinstance(path, str):
         return 0
     try:
         size = os.path.getsize(path)
-        with open(path, "rb") as f:
-            f.seek(max(0, size - 2_000_000))
-            lines = f.read().decode("utf-8", "ignore").splitlines()
+        for start in ((size - TAIL_BYTES, 0) if size > TAIL_BYTES else (0,)):
+            with open(path, "rb") as f:
+                f.seek(start)
+                toks = latest_usage(f.read().decode("utf-8", "ignore").splitlines())
+            if toks > 0:
+                return toks
     except OSError:
         return 0
-    for line in reversed(lines):
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
-        toks = extract_usage_tokens(r)
-        if toks > 0:
-            return toks
-    # Fallback heuristic when transcript JSONL omits per-call usage metadata
     return size // 4
 
 
@@ -136,6 +152,24 @@ def overridden(session, ctx):
             return ctx < int(f.read().strip()) + OVERRIDE_SPAN
     except (OSError, ValueError):
         return False
+
+
+def already_refused(session, prompt):
+    """True when this prompt was the last one refused here; otherwise records it as refused.
+    agy also starts a turn to deliver a background worker's message, with `lastUserInput`
+    unchanged. Terminating that turn leaves the message undelivered, so agy starts it again
+    every few seconds, forever. One refusal per prompt is the most that can be safe."""
+    digest = hashlib.sha256(prompt.encode("utf-8", "replace")).hexdigest()
+    path = flag_path(session, "refused")
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read().strip() == digest:
+                return True
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(digest)
+    return False
 
 
 def inject_system(msg):
@@ -174,6 +208,13 @@ def pre_invocation(d, ctx):
                 f"Context budget (dev workflow): override granted until ~{k(ctx + OVERRIDE_SPAN)} tokens. "
                 "Treat the rest of the user's message after `override` as the request, and relay at "
                 "the next step or ticket boundary."
+            )
+        if already_refused(session, prompt):
+            inject_system(
+                f"Context budget (dev workflow): {k(ctx)} tokens, past the {k(HIGH)} stop. This turn only "
+                "delivers a background message. Take it in, start no new work, call no tools, and do not "
+                "relay on your own. Say in one line what came back and that the user can send `relay` or "
+                "`override`, then stop."
             )
         terminate_error(
             f"Context {k(ctx)}, past the {k(HIGH)} stop. Send `relay` to hand off to a fresh "
